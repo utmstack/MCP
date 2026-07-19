@@ -104,9 +104,12 @@ cp -R "${src}/." "${lib_dir}/"
 chmod +x "${lib_dir}/${APP}"
 ln -sf "${lib_dir}/${APP}" "${bin_dir}/${APP}"
 
-# Clear macOS quarantine if the file picked it up.
+# Clear macOS quarantine if the files picked it up. Newer macOS releases
+# dropped xattr's -r flag, and xattr prints its usage to STDOUT on bad
+# arguments, so the recursive form both fails and spams the installer output.
+# find + per-file -d works on every version.
 if [ "$os_tag" = "darwin" ] && command -v xattr >/dev/null 2>&1; then
-    xattr -dr com.apple.quarantine "$lib_dir" 2>/dev/null || true
+    find "$lib_dir" -exec xattr -d com.apple.quarantine {} \; >/dev/null 2>&1 || true
 fi
 
 installed=$("${bin_dir}/${APP}" --version 2>/dev/null || echo "unknown")
