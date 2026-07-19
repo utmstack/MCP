@@ -62,11 +62,28 @@ the release, and refuses to install if it cannot.
 
 Set `UTMSTACK_MCP_VERSION=1.2.3` to install a specific version.
 
-### macOS Gatekeeper
+### Unsigned binaries
 
-Binaries fetched by `curl` are not quarantined, so the installer path works as-is. If you
-download an asset from the Releases page **in a browser**, macOS will block it — use the
-installer, or clear the flag with `xattr -dr com.apple.quarantine <path>`.
+These binaries are not code-signed. They run normally — signing is not required to execute
+anything on macOS or Windows — but it affects two situations:
+
+**macOS.** Binaries fetched by `curl` are not quarantined, so the installer path works
+as-is. If you download an asset from the Releases page **in a browser**, Gatekeeper will
+block it — use the installer, or clear the flag:
+
+```bash
+xattr -dr com.apple.quarantine /usr/local/lib/utmstack-mcp
+```
+
+**Windows.** SmartScreen triggers on Mark-of-the-Web, which browsers apply to downloads;
+`Invoke-WebRequest` (what `install.ps1` uses) does not, so the installer path is normally
+silent. Separately, Microsoft Defender is known to heuristically flag PyInstaller-built
+executables. If it quarantines `utmstack-mcp.exe`, the file is a false positive — verify
+its SHA256 against `checksums.txt` on the release, then add an exclusion for
+`%LOCALAPPDATA%\Programs\utmstack-mcp`.
+
+Every release publishes `checksums.txt`, and the installers verify against it and refuse to
+proceed if they cannot.
 
 ---
 
