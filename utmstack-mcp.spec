@@ -11,7 +11,15 @@ from PyInstaller.utils.hooks import collect_submodules, collect_data_files
 # The MCP SDK and pydantic resolve parts of themselves dynamically, so static
 # analysis alone misses them.
 hiddenimports = []
-hiddenimports += collect_submodules("mcp")
+
+# Skip mcp.cli: it is the SDK's own command-line tool, it imports `typer` at
+# module scope and calls sys.exit(1) when it is missing, and typer only ships
+# with the mcp[cli] extra that we do not depend on. collect_submodules imports
+# every submodule to walk it, so without this filter the build dies on any
+# machine that lacks typer — which is every CI runner, and was invisible
+# locally because typer had leaked into the development virtualenv.
+# We only ever use mcp.server.fastmcp.
+hiddenimports += collect_submodules("mcp", filter=lambda name: not name.startswith("mcp.cli"))
 hiddenimports += collect_submodules("pydantic")
 hiddenimports += ["pydantic_core", "dotenv", "httpx", "httpcore", "anyio", "certifi"]
 hiddenimports += collect_submodules("utmstack_mcp")
@@ -29,7 +37,7 @@ a = Analysis(
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=["tkinter", "matplotlib", "numpy", "PIL", "pytest"],
+    excludes=["tkinter", "matplotlib", "numpy", "PIL", "pytest", "mcp.cli", "typer"],
     noarchive=False,
 )
 
