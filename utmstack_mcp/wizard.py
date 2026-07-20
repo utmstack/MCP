@@ -100,98 +100,14 @@ def _validate_api_key(url: str, verify: Any, api_key: str) -> tuple[bool, str]:
     return (True, "API key accepted")
 
 
+# The config writer, reader, and Windows ACL logic live in config.py so the
+# init wizard and the configure_server/remove_server tools share one code path.
 def _write_config(entries: list[dict]) -> Path:
-    """Write the server array to the user config file with owner-only perms."""
-    path = config.config_file()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    # Create with 0600 from the outset so the credentials are never briefly
-    # world-readable between write and chmod.
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w") as fh:
-        json.dump(entries, fh, indent=2)
-        fh.write("\n")
-    if os.name != "nt":
-        os.chmod(path, 0o600)
-    else:
-        _restrict_windows_acl(path)
-    return path
-
-
-def _current_user_sid() -> Optional[str]:
-    """The current user's SID, via `whoami /user`.
-
-    Granting by SID rather than by name avoids the ways name lookup fails:
-    a machine account under SYSTEM (``HOST$``, which icacls cannot map),
-    domain accounts needing ``DOMAIN\\user``, and renamed accounts.
-    """
-    import subprocess
-    try:
-        r = subprocess.run(["whoami", "/user", "/fo", "csv", "/nh"],
-                           capture_output=True, text=True, timeout=15)
-        if r.returncode != 0:
-            return None
-        # Output: "domain\user","S-1-5-21-..."
-        parts = [p.strip().strip('"') for p in r.stdout.strip().split(",")]
-        for p in parts:
-            if p.startswith("S-1-"):
-                return p
-    except Exception:
-        return None
-    return None
-
-
-def _restrict_windows_acl(path: Path) -> bool:
-    """Restrict a file to the current user on Windows.
-
-    Returns True only when inheritance was actually broken — the caller warns
-    otherwise, because this file holds SIEM credentials and silently leaving
-    it readable by Administrators is not an acceptable default.
-    """
-    import subprocess
-
-    sid = _current_user_sid()
-    principal = f"*{sid}" if sid else (os.environ.get("USERNAME") or getpass.getuser())
-    try:
-        r = subprocess.run(
-            ["icacls", str(path), "/inheritance:r", "/grant:r", f"{principal}:F"],
-            capture_output=True, text=True, timeout=30)
-    except Exception as e:
-        _out(f"  WARNING: could not restrict file permissions ({e})")
-        return False
-
-    if r.returncode != 0:
-        detail = (r.stderr or r.stdout or "").strip().splitlines()
-        _out(f"  WARNING: could not restrict permissions on {path}")
-        if detail:
-            _out(f"    icacls: {detail[0][:160]}")
-        _out("    The file may be readable by other administrators on this machine.")
-        _out(f"    Fix manually with:  icacls \"{path}\" /inheritance:r /grant:r \"%USERNAME%\":F")
-        return False
-
-    # Confirm inheritance is genuinely gone rather than trusting the exit code.
-    try:
-        chk = subprocess.run(["icacls", str(path)], capture_output=True,
-                             text=True, timeout=15)
-        if "(I)" in chk.stdout:
-            _out(f"  WARNING: {path} still has inherited permissions.")
-            _out("    Other administrators on this machine may be able to read it.")
-            return False
-    except Exception:
-        pass
-    return True
+    return config.write_config_entries(entries)
 
 
 def _load_existing() -> list[dict]:
-    path = config.config_file()
-    if not path.exists():
-        return []
-    try:
-        data = json.loads(path.read_text())
-    except Exception:
-        return []
-    if isinstance(data, dict):
-        data = data.get("servers", [data]) if "servers" in data else [data]
-    return data if isinstance(data, list) else []
+    return config.read_config_entries()
 
 
 def run_init(argv: Optional[list[str]] = None) -> int:

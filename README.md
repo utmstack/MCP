@@ -194,11 +194,24 @@ through `search_logs` and `search_alerts`, which puts a remote shell downstream 
 do not control. Enable it per server with `"allowAgentCommands": true`, only where you want
 that capability.
 
+### Configuring from the assistant
+
+Beyond `utmstack-mcp init`, the assistant can set up or change a connection when you
+ask it to in conversation — "connect to my UTMStack at https://utm.example.com with API
+key …", or "change the UTMStack URL to …". It uses the `configure_server` tool, which
+validates against the live API, writes the same owner-only config file, and applies the
+change immediately. `remove_server` deletes a connection.
+
+For safety, `configure_server` cannot enable remote agent command execution — turning on
+`allowAgentCommands` stays a deliberate edit to the config file or a run of
+`utmstack-mcp init`, never something reachable from a conversation that may contain
+attacker-influenced log data.
+
 ---
 
 ## Tools
 
-**Servers and health** — `list_servers`, `use_server`, `ping`, `whoami`, `get_version`
+**Servers and health** — `list_servers`, `use_server`, `configure_server`, `remove_server`, `ping`, `whoami`, `get_version`
 
 **Alerts** — `count_open_alerts`, `search_alerts`, `get_alert`, `get_alerts_for_response`,
 `change_alert_status`, `mark_alert_false_positive`, `add_alert_notes`, `add_alert_tags`

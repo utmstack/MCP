@@ -79,7 +79,8 @@ jobs:
           tools = json.loads(p.stdout.readline())["result"]["tools"]
           print(f"enumerated {len(tools)} tools")
           assert len(tools) >= 40, f"expected >=40 tools, got {len(tools)}"
-          for required in ("ping", "search_alerts", "run_agent_command", "list_servers"):
+          for required in ("ping", "search_alerts", "run_agent_command", "list_servers",
+                           "configure_server", "remove_server"):
               assert any(t["name"] == required for t in tools), f"missing tool: {required}"
           p.stdin.close(); p.terminate()
           print("handshake OK")

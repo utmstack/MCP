@@ -25,13 +25,7 @@ import httpx
 from mcp.server.fastmcp import FastMCP
 
 from . import config
-from .config import (
-    SERVERS,
-    UnknownServer,
-    _as_bool,
-    _env,
-    _warn,
-)
+from .config import SERVERS, UnknownServer
 from .config import resolve as _resolve
 from .config import unknown_server_error as _unknown_server_error
 
@@ -186,6 +180,150 @@ def use_server(name: str) -> str:
     s = SERVERS[key]
     return json.dumps({"activeServer": s.name, "baseUrl": s.url or "(unset)",
                        "authMode": s.auth_mode}, indent=2)
+
+
+@mcp.tool()
+def configure_server(url: str = "", api_key: str = "", username: str = "",
+                     password: str = "", name: str = "default",
+                     verify_ssl: bool = True, ca_bundle: str = "",
+                     make_default: bool = True, validate: bool = True) -> str:
+    """Add or update a UTMStack server connection (URL + credentials) and save it.
+
+    Use this when the user asks to connect the assistant to their UTMStack, or to
+    change the URL or credentials of an existing connection. The connection is
+    written to the owner-only config file and takes effect immediately — the user
+    does not need to run `utmstack-mcp init` or restart anything.
+
+    Updating an existing server (same `name`) merges: fields you leave blank keep
+    their current values, so "change the URL to X" updates only the URL.
+
+    Args:
+        url:       UTMStack base URL, e.g. https://utm.example.com (required for a
+                   brand-new server).
+        api_key:   UTMStack API key (Settings -> API keys). Provide this OR
+                   username+password.
+        username:  console login username. Recommended — it is the same login as
+                   the web UI and the only auth that supports run_agent_command.
+        password:  console login password.
+        name:      identifier for this connection (default "default").
+        verify_ssl: verify the server's TLS certificate. Defaults to true; set a
+                   ca_bundle to trust a self-signed certificate rather than
+                   turning this off.
+        ca_bundle: path to a CA certificate (.pem) that signs the server's cert.
+        make_default: make this the default server for later calls.
+        validate:  test the connection before saving (recommended). If it fails,
+                   nothing is written.
+
+    Does not enable remote agent command execution — that stays a deliberate
+    edit to the config file (or `utmstack-mcp init`), never something set from a
+    conversation. Never returns the stored secret.
+    """
+    name = (name or "default").strip()
+    if not name:
+        return json.dumps({"error": True, "reason": "name cannot be empty"}, indent=2)
+
+    entries = config.read_config_entries()
+    existing = next((e for e in entries if str(e.get("name", "")).lower() == name.lower()), None)
+
+    if existing is None and not url:
+        return json.dumps({"error": True,
+                           "reason": f"'{name}' is a new server, so a url is required"},
+                          indent=2)
+
+    entry: dict[str, Any] = dict(existing) if existing else {"name": name}
+    if url:
+        u = url.strip()
+        if not u.startswith(("http://", "https://")):
+            u = "https://" + u
+        entry["url"] = u.rstrip("/")
+    # Auth: apply whatever was provided. Setting one method does not wipe another
+    # already on file, so a partial update stays non-destructive.
+    if api_key:
+        entry["apiKey"] = api_key
+    if username:
+        entry["user"] = username
+    if password:
+        entry["pass"] = password
+    if ca_bundle:
+        entry["caBundle"] = ca_bundle
+    entry["verifySSL"] = bool(verify_ssl)
+    # allowAgentCommands is intentionally NOT settable here — see the docstring.
+
+    if not (entry.get("user") and entry.get("pass")) and not entry.get("apiKey") \
+            and not entry.get("jwt"):
+        return json.dumps({"error": True,
+                           "reason": "no credentials — provide api_key, or username and password"},
+                          indent=2)
+
+    # Validate against the live API before persisting anything.
+    if validate:
+        verify_arg: Any = entry.get("caBundle") or bool(entry.get("verifySSL", True))
+        base = entry["url"]
+        try:
+            with httpx.Client(base_url=base, verify=verify_arg, timeout=20.0) as c:
+                if entry.get("user") and entry.get("pass"):
+                    r = c.post("/api/authenticate",
+                               json={"username": entry["user"], "password": entry["pass"],
+                                     "rememberMe": True})
+                    ok = r.status_code < 400 and bool(
+                        (r.json() or {}).get("token") or (r.json() or {}).get("id_token"))
+                    detail = "credentials accepted" if ok else f"login rejected (HTTP {r.status_code})"
+                else:
+                    r = c.get("/api/ping", headers={"Utm-Api-Key": entry["apiKey"]})
+                    ok = r.status_code < 400
+                    detail = "API key accepted" if ok else f"API key rejected (HTTP {r.status_code})"
+        except Exception as e:
+            return json.dumps({"error": True, "reason": "could not reach the server",
+                               "detail": f"{type(e).__name__}: {e}",
+                               "hint": "check the URL; for a self-signed cert set ca_bundle, "
+                                       "or pass verify_ssl=false to test"}, indent=2)
+        if not ok:
+            return json.dumps({"error": True, "reason": detail,
+                               "hint": "nothing was saved"}, indent=2)
+
+    if make_default:
+        for e in entries:
+            e.pop("default", None)
+        entry["default"] = True
+
+    entries = [e for e in entries if str(e.get("name", "")).lower() != name.lower()]
+    entries.append(entry)
+    path = config.write_config_entries(entries)
+    config.build_registry()  # reload so the change applies to this session immediately
+
+    return json.dumps({
+        "ok": True,
+        "action": "updated" if existing else "added",
+        "server": name,
+        "url": entry["url"],
+        "authMode": config.resolve(name).auth_mode,
+        "isDefault": bool(entry.get("default")),
+        "savedTo": str(path),
+        "note": "connection is live now; secrets were stored but are not shown here",
+    }, indent=2)
+
+
+@mcp.tool()
+def remove_server(name: str) -> str:
+    """Remove a configured UTMStack server connection by name and save.
+
+    Deletes the connection (including its stored credentials) from the config
+    file and applies the change to this session immediately."""
+    name = (name or "").strip()
+    if not name:
+        return json.dumps({"error": True, "reason": "name is required"}, indent=2)
+    entries = config.read_config_entries()
+    remaining = [e for e in entries if str(e.get("name", "")).lower() != name.lower()]
+    if len(remaining) == len(entries):
+        return _unknown_server_error(name)
+    # If we removed the default, promote the first remaining server.
+    if not any(e.get("default") for e in remaining) and remaining:
+        remaining[0]["default"] = True
+    path = config.write_config_entries(remaining)
+    config.build_registry()
+    return json.dumps({"ok": True, "removed": name,
+                       "remaining": [e.get("name") for e in remaining],
+                       "savedTo": str(path)}, indent=2)
 
 
 @mcp.tool()
@@ -373,9 +511,6 @@ def mark_alert_false_positive(alert_ids: list[str], observation: str = "Confirme
 def add_alert_notes(alert_id: str, notes: str, server: str = "") -> str:
     """Add (overwrite) the analyst notes on an alert. Pass an empty string to clear notes.
     server: which configured server to target (default active/default)."""
-    bad = _check_bulk_ids(alert_ids)
-    if bad:
-        return bad
     return _req("POST", "/api/utm-alerts/notes", params={"alertId": alert_id},
                 json_body=notes, server=server)
 
