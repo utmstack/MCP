@@ -34,7 +34,9 @@ $asset = "$App-windows-$arch.zip"
 $api = if ($Version -eq 'latest') {
     "https://api.github.com/repos/$Repo/releases/latest"
 } else {
-    "https://api.github.com/repos/$Repo/releases/tags/$Version"
+    # Releases are tagged "v1.2.3". Accept the version with or without the v,
+    # since the README documents the bare form.
+    "https://api.github.com/repos/$Repo/releases/tags/v$($Version -replace '^v','')"
 }
 
 Info "Resolving $Version release of $Repo ..."
@@ -96,7 +98,16 @@ try {
     New-Item -ItemType Directory -Force -Path $libDir | Out-Null
 
     Info "Installing to $libDir ..."
-    Expand-Archive -Path $pkg -DestinationPath $tmp -Force
+    # Prefer tar (bsdtar, shipped on Windows 10+): Expand-Archive is very slow on
+    # ARM for a many-file zip, and this one carries 160 files. Fall back to
+    # Expand-Archive where tar is unavailable.
+    $tar = Get-Command tar.exe -ErrorAction SilentlyContinue
+    if ($tar) {
+        & $tar.Source -xf $pkg -C $tmp
+        if ($LASTEXITCODE -ne 0) { Expand-Archive -Path $pkg -DestinationPath $tmp -Force }
+    } else {
+        Expand-Archive -Path $pkg -DestinationPath $tmp -Force
+    }
     $src = Get-ChildItem -Path $tmp -Directory | Where-Object { $_.Name -like "$App*" } | Select-Object -First 1
     if (-not $src) { Fail 'unexpected archive layout' }
     Copy-Item -Path (Join-Path $src.FullName '*') -Destination $libDir -Recurse -Force

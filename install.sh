@@ -50,7 +50,9 @@ command -v tar  >/dev/null 2>&1 || error "tar is required"
 if [ "$VERSION" = "latest" ]; then
     api="https://api.github.com/repos/${REPO}/releases/latest"
 else
-    api="https://api.github.com/repos/${REPO}/releases/tags/${VERSION}"
+    # Releases are tagged "v1.2.3". Accept the version with or without the v,
+    # since the README documents the bare form.
+    api="https://api.github.com/repos/${REPO}/releases/tags/v${VERSION#v}"
 fi
 info "Resolving ${VERSION} release of ${REPO} ..."
 tag=$(curl -fsSL "$api" | sed -n 's/.*"tag_name": *"\([^"]*\)".*/\1/p' | head -1)
