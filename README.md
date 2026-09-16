@@ -32,8 +32,10 @@ curl -fsSL https://raw.githubusercontent.com/utmstack/MCP/main/install.sh | sh
 irm https://raw.githubusercontent.com/utmstack/MCP/main/install.ps1 | iex
 ```
 
-Run this in **PowerShell**, not `cmd.exe`. Under Git Bash or WSL, use the macOS/Linux
-command instead.
+Run this in **PowerShell**, not `cmd.exe`, and not Git Bash — Git Bash cannot install the
+Windows build, and the macOS/Linux installer detects it and sends you back here. Inside
+**WSL**, use the macOS/Linux command instead: WSL needs the Linux build, which is what that
+command installs.
 
 ### Supported platforms
 
