@@ -1,4 +1,38 @@
-# UTMStack MCP Server
+# UTMStack MCP
+
+## UTMStack v12
+
+The v12 backend includes a Streamable HTTP MCP server. Open **MCP** in the UTMStack main menu, choose your coding agent and copy its configuration. You only need the instance URL and one credential.
+
+1. Create an API key under **Settings → API Keys** on the destination instance. Put it in the environment that launches your MCP client as `UTMSTACK_API_KEY`.
+2. Connect to `https://YOUR-UTMSTACK-HOST/api/v1/mcp` over Streamable HTTP with the header `Utm-Api-Key`. A valid UTMStack access token also works with `Authorization: Bearer <access-token>`. Renew access tokens on expiry.
+3. Restart the client and ask it to list the resources on the `utmstack` server. The Docker, Kubernetes and custom application guides are available in builds that include the **MCP** menu. Open an integration card and select **Set up with AI** to copy its setup instructions.
+
+For Claude Code, merge this entry into the project's `.mcp.json`:
+
+```json
+{
+  "mcpServers": {
+    "utmstack": {
+      "type": "http",
+      "url": "https://YOUR-UTMSTACK-HOST/api/v1/mcp",
+      "headers": { "Utm-Api-Key": "${UTMSTACK_API_KEY}" }
+    }
+  }
+}
+```
+
+For OpenAI Codex, add the following entry to `~/.codex/config.toml`:
+
+```toml
+[mcp_servers.utmstack]
+url = "https://YOUR-UTMSTACK-HOST/api/v1/mcp"
+env_http_headers = { "Utm-Api-Key" = "UTMSTACK_API_KEY" }
+```
+
+To check the key independently, send an authenticated GET to `/api/v1/mcp/health`. Look for `"enabled": true`. A 401 indicates missing or invalid credentials. If the endpoint is unavailable, ask the instance administrator to check the release and the `MCP_ENABLED` setting.
+
+## Earlier installations using the standalone MCP server
 
 A [Model Context Protocol](https://modelcontextprotocol.io) server that lets an AI assistant
 — Claude Code, OpenCode, Claude Desktop, or any MCP client — drive your **UTMStack**
