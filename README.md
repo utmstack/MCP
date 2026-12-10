@@ -4,11 +4,13 @@
 
 The v12 backend includes a Streamable HTTP MCP server. Open **MCP** in the UTMStack main menu, choose your coding agent and copy its configuration. You only need the instance URL and one credential.
 
-1. Create an API key under **Settings → API Keys** on the destination instance. Put it in the environment that launches your MCP client as `UTMSTACK_API_KEY`.
-2. Connect to `https://YOUR-UTMSTACK-HOST/api/v1/mcp` over Streamable HTTP with the header `Utm-Api-Key`. A valid UTMStack access token also works with `Authorization: Bearer <access-token>`. Renew access tokens on expiry.
+1. Choose one credential.
+   - **Community or Enterprise**. Use a UTMStack access token. For password authentication send `login` and `password` as JSON to `POST /api/v1/auth/login`. If `tfa_required` is true, send `pre_auth_token` and the six-digit `code` to `POST /api/v1/auth/tfa/verify-code`. Set the returned `access_token` as `UTMSTACK_ACCESS_TOKEN` in the environment that starts the client. Renew it on expiry.
+   - **Enterprise API key**. Create a key under **Settings → API Keys** on the destination instance. Set it as `UTMSTACK_API_KEY` in the client environment.
+2. Connect to `https://YOUR-UTMSTACK-HOST/api/v1/mcp` over Streamable HTTP. Send the access token in `Authorization: Bearer <access-token>` or the API key in `Utm-Api-Key`.
 3. Restart the client and ask it to list the resources on the `utmstack` server. The Docker, Kubernetes and custom application guides are available in builds that include the **MCP** menu. Open an integration card and select **Set up with AI** to copy its setup instructions.
 
-For Claude Code, merge this entry into the project's `.mcp.json`:
+For Claude Code with an API key, merge this entry into the project's `.mcp.json`:
 
 ```json
 {
@@ -22,7 +24,9 @@ For Claude Code, merge this entry into the project's `.mcp.json`:
 }
 ```
 
-For OpenAI Codex, add the following entry to `~/.codex/config.toml`:
+For a Claude Code access token, use `"headers": { "Authorization": "Bearer ${UTMSTACK_ACCESS_TOKEN}" }` in the same entry.
+
+For OpenAI Codex with an API key, add the following entry to `~/.codex/config.toml`:
 
 ```toml
 [mcp_servers.utmstack]
@@ -30,7 +34,9 @@ url = "https://YOUR-UTMSTACK-HOST/api/v1/mcp"
 env_http_headers = { "Utm-Api-Key" = "UTMSTACK_API_KEY" }
 ```
 
-To check the key independently, send an authenticated GET to `/api/v1/mcp/health`. Look for `"enabled": true`. A 401 indicates missing or invalid credentials. If the endpoint is unavailable, ask the instance administrator to check the release and the `MCP_ENABLED` setting.
+For a Codex access token, replace the `env_http_headers` line with `bearer_token_env_var = "UTMSTACK_ACCESS_TOKEN"`.
+
+To check the credential independently, send an authenticated GET to `/api/v1/mcp/health`. Look for `"enabled": true`. A 401 indicates missing or invalid credentials. If the endpoint is unavailable, ask the instance administrator to check the release and the `MCP_ENABLED` setting.
 
 ## Earlier installations using the standalone MCP server
 
